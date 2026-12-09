@@ -6,6 +6,8 @@ using Zeno.Application.Responses.Common;
 
 namespace Zeno.Controllers;
 
+public sealed record ConnectRequest(string? BankId);
+
 [ApiController]
 [Route("api/openfinance")]
 public class OpenFinanceController : AppControllerBase
@@ -17,14 +19,14 @@ public class OpenFinanceController : AppControllerBase
         _service = service;
     }
 
-    /// <summary>Gera a URL de autorização do banco. 402 se o usuário não tem plano pago.</summary>
+    /// <summary>Cria a connect session. O app abre connect_url no navegador. 402 sem plano pago.</summary>
     [HttpPost("connect")]
-    public async Task<IActionResult> Connect(CancellationToken ct)
+    public async Task<IActionResult> Connect([FromBody] ConnectRequest? request, CancellationToken ct)
     {
         var userId = GetUserId();
         try
         {
-            var session = await _service.CreateConnectSessionAsync(userId, ct);
+            var session = await _service.CreateConnectSessionAsync(userId, request?.BankId, ct);
             return Ok(ApiResponse<ConnectSession>.Ok(session));
         }
         catch (OpenFinanceNotEntitledException ex)
@@ -71,9 +73,7 @@ public class OpenFinanceController : AppControllerBase
         }
     }
 
-    /// <summary>
-    /// Contas e transações desde <paramref name="from"/> (yyyy-MM-dd). Sem "from", usa os últimos 90 dias.
-    /// </summary>
+    /// <summary>Contas e transações desde <paramref name="from"/> (yyyy-MM-dd). Sem "from", usa os últimos 90 dias.</summary>
     [HttpGet("connections/{id}/sync")]
     public async Task<IActionResult> Sync(string id, [FromQuery] string? from, CancellationToken ct)
     {
