@@ -1,10 +1,8 @@
-using Microsoft.AspNetCore.Authorization;
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
-using Zeno.Application.Exceptions;
 using Zeno.Application.Interfaces;
+using Zeno.Application.OpenFinance;
 using Zeno.Application.Responses.Common;
-using Zeno.Application.Services;
-using Zeno.Application.Responses.OpenFinance;
 
 namespace Zeno.Controllers;
 
@@ -12,94 +10,100 @@ namespace Zeno.Controllers;
 [Route("api/openfinance")]
 public class OpenFinanceController : AppControllerBase
 {
-    private const string HtmlContentType = "text/html; charset=utf-8";
+    private readonly IOpenFinanceService _service;
 
-    private const string SuccessPage =
-        "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Zeno</title></head>" +
-        "<body><p>Conexão com o banco concluída. Você já pode fechar esta janela e voltar ao Zeno.</p></body></html>";
-
-    private const string ErrorPage =
-        "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Zeno</title></head>" +
-        "<body><p>Não foi possível concluir a conexão com o banco. Volte ao Zeno e tente novamente.</p></body></html>";
-
-    private readonly IOpenFinanceAuthService _auth;
-    private readonly IOpenFinanceSyncService _sync;
-
-    public OpenFinanceController(IOpenFinanceAuthService auth, IOpenFinanceSyncService sync)
+    public OpenFinanceController(IOpenFinanceService service)
     {
-        _auth = auth;
-        _sync = sync;
+        _service = service;
+    }
+
+    /// <summary>Gera a URL de autorização do banco. 402 se o usuário não tem plano pago.</summary>
+    [HttpPost("connect")]
+    public async Task<IActionResult> Connect(CancellationToken ct)
+    {
+        var userId = GetUserId();
+        try
+        {
+            var session = await _service.CreateConnectSessionAsync(userId, ct);
+            return Ok(ApiResponse<ConnectSession>.Ok(session));
+        }
+        catch (OpenFinanceNotEntitledException ex)
+        {
+            return StatusCode(StatusCodes.Status402PaymentRequired, ApiResponse<bool>.Fail(ex.Message));
+        }
+        catch (ProviderException)
+        {
+            return ProviderUnavailable();
+        }
+    }
+
+    [HttpGet("connections")]
+    public async Task<IActionResult> ListConnections(CancellationToken ct)
+    {
+        var userId = GetUserId();
+        try
+        {
+            var connections = await _service.ListConnectionsAsync(userId, ct);
+            return Ok(ApiResponse<IReadOnlyList<BankConnection>>.Ok(connections));
+        }
+        catch (ProviderException)
+        {
+            return ProviderUnavailable();
+        }
+    }
+
+    [HttpDelete("connections/{id}")]
+    public async Task<IActionResult> Disconnect(string id, CancellationToken ct)
+    {
+        var userId = GetUserId();
+        try
+        {
+            await _service.DisconnectAsync(userId, id, ct);
+            return Ok(ApiResponse<bool>.Ok(true));
+        }
+        catch (OpenFinanceConnectionNotFoundException ex)
+        {
+            return NotFound(ApiResponse<bool>.Fail(ex.Message));
+        }
+        catch (ProviderException)
+        {
+            return ProviderUnavailable();
+        }
     }
 
     /// <summary>
-    /// Importa transacoes e faturas do banco conectado como lancamentos. Sem datas, usa os ultimos 30 dias.
-    /// Itens ja importados sao ignorados, entao pode ser chamado de novo sem duplicar.
+    /// Contas e transações desde <paramref name="from"/> (yyyy-MM-dd). Sem "from", usa os últimos 90 dias.
     /// </summary>
-    [HttpPost("sync")]
-    public async Task<IActionResult> Sync([FromBody] OpenFinanceSyncRequest? request, CancellationToken cancellationToken)
+    [HttpGet("connections/{id}/sync")]
+    public async Task<IActionResult> Sync(string id, [FromQuery] string? from, CancellationToken ct)
     {
-        var to = request?.To ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var from = request?.From ?? to.AddDays(-30);
+        var userId = GetUserId();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var fromDate = today.AddDays(-90);
+
+        if (!string.IsNullOrWhiteSpace(from) &&
+            !DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out fromDate))
+        {
+            return BadRequest(ApiResponse<bool>.Fail("O parâmetro 'from' deve estar no formato yyyy-MM-dd."));
+        }
 
         try
         {
-            var result = await _sync.SyncAsync(GetUserId(), from, to, cancellationToken);
-            return Ok(ApiResponse<OpenFinanceSyncResponse>.Ok(result));
+            var result = await _service.SyncAsync(userId, id, fromDate, today, ct);
+            return Ok(ApiResponse<OpenFinanceSyncResult>.Ok(result));
         }
-        catch (OpenFinanceAuthException ex)
+        catch (OpenFinanceConnectionNotFoundException ex)
         {
-            return Conflict(new { message = ex.Message });
+            return NotFound(ApiResponse<bool>.Fail(ex.Message));
         }
-        catch (OpenFinanceException ex)
+        catch (ProviderException)
         {
-            var status = ex.StatusCode is >= 400 and <= 599 ? ex.StatusCode : StatusCodes.Status502BadGateway;
-            return StatusCode(status, new { code = ex.Code, message = ex.Message });
+            return ProviderUnavailable();
         }
     }
 
-    /// <summary>Se o usuario ja conectou um banco via Banco MCP.</summary>
-    [HttpGet("connection")]
-    public async Task<IActionResult> GetStatus()
-    {
-        var connected = await _auth.IsConnectedAsync(GetUserId());
-        return Ok(ApiResponse<OpenFinanceStatusResponse>.Ok(new OpenFinanceStatusResponse(connected)));
-    }
-
-    /// <summary>Gera a URL de autorizacao. O app abre essa URL no navegador do usuario.</summary>
-    [HttpPost("connection/authorize")]
-    public IActionResult Authorize()
-    {
-        var url = _auth.CreateAuthorizationUrl(GetUserId());
-        return Ok(ApiResponse<OpenFinanceAuthorizationResponse>.Ok(new OpenFinanceAuthorizationResponse(url)));
-    }
-
-    /// <summary>
-    /// Retorno do navegador apos o consentimento. Nao usa JWT: o usuario e identificado pelo state,
-    /// que e de uso unico e expira.
-    /// </summary>
-    [AllowAnonymous]
-    [HttpGet("oauth/callback")]
-    public async Task<IActionResult> Callback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
-    {
-        if (!string.IsNullOrEmpty(error))
-            return Content(ErrorPage, HtmlContentType);
-
-        try
-        {
-            await _auth.CompleteAuthorizationAsync(code ?? string.Empty, state ?? string.Empty);
-            return Content(SuccessPage, HtmlContentType);
-        }
-        catch (OpenFinanceAuthException)
-        {
-            return Content(ErrorPage, HtmlContentType);
-        }
-    }
-
-    /// <summary>Revoga o consentimento no Banco MCP e apaga os tokens locais.</summary>
-    [HttpDelete("connection")]
-    public async Task<IActionResult> Disconnect()
-    {
-        await _auth.DisconnectAsync(GetUserId());
-        return NoContent();
-    }
+    private ObjectResult ProviderUnavailable() =>
+        StatusCode(
+            StatusCodes.Status502BadGateway,
+            ApiResponse<bool>.Fail("Falha ao consultar o provedor de Open Finance. Tente novamente."));
 }
