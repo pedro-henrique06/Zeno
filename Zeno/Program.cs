@@ -9,6 +9,7 @@ using Zeno.Application.Interfaces;
 using Zeno.Application.Services;
 using Zeno.Infrastructure.SQL.Extentions;
 using Zeno.Services;
+using Zeno.Services.OpenFinance;
 using Zeno.Services.Push;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -111,6 +112,46 @@ builder.Services.AddMemoryCache();
 
 builder.Services.Configure<PushOptions>(builder.Configuration.GetSection(PushOptions.SectionName));
 
+// Open Finance: o provedor é escolhido na subida. Mock só em Development, para nunca
+// mostrar um banco falso a um usuário real.
+builder.Services.Configure<OpenFinanceOptions>(builder.Configuration.GetSection(OpenFinanceOptions.SectionName));
+builder.Services.AddScoped<IOpenFinanceService, OpenFinanceService>();
+builder.Services.AddSingleton<IOpenFinanceEntitlement, OpenFinanceEntitlement>();
+builder.Services.AddSingleton<IOpenFinanceProvider>(sp =>
+{
+    var openFinance = sp.GetRequiredService<IOptions<OpenFinanceOptions>>();
+    var options = openFinance.Value;
+
+    switch (options.Provider)
+    {
+        case "banco-mcp":
+            if (string.IsNullOrWhiteSpace(options.BancoMcp.ApiKey))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:ApiKey é obrigatório quando OpenFinance:Provider = banco-mcp.");
+            if (string.IsNullOrWhiteSpace(options.BancoMcp.InstallId))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:InstallId (mi_...) é obrigatório.");
+            if (string.IsNullOrWhiteSpace(options.BancoMcp.WebhookSecret))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:WebhookSecret é obrigatório: sem ele todo webhook é rejeitado.");
+            if (!Uri.TryCreate(options.RedirectUri, UriKind.Absolute, out var redirect) ||
+                (redirect.Scheme != Uri.UriSchemeHttps && !redirect.IsLoopback))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:RedirectUri deve ser uma URL https (http só em localhost).");
+
+            var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+            return new BancoMcpProvider(
+                new HttpClient(handler),
+                openFinance,
+                sp.GetRequiredService<ILogger<BancoMcpProvider>>());
+
+        case "mock":
+            if (!sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:Provider = mock só é permitido em Development.");
+
+            return new MockOpenFinanceProvider();
+
+        default:
+            throw new InvalidOperationException($"[CONFIG ERROR] OpenFinance:Provider desconhecido: '{options.Provider}'.");
+    }
+});
+
 // A implementacao e escolhida na subida: sem credencial completa o envio vira log,
 // e a API passa a responder pushConfigured = false em vez de falhar silenciosamente.
 builder.Services.AddSingleton<IPushNotificationSender>(sp =>
@@ -195,6 +236,9 @@ builder.Services.AddAuthorization();
 builder.Services.AddZenoRateLimiting();
 
 var app = builder.Build();
+
+// Resolve o provedor já na subida: configuração inválida do Open Finance falha aqui, não no primeiro request.
+_ = app.Services.GetRequiredService<IOpenFinanceProvider>();
 
 using (var scope = app.Services.CreateScope())
 {
