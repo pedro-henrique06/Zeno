@@ -63,6 +63,8 @@ public class OpenFinanceServiceTests
     [Fact]
     public async Task Sync_ConnectionOfAnotherUser_ThrowsAndDoesNotFetchData()
     {
+        // O usuário não tem conexões; a conexão pertence a outro usuário.
+        SetConnections(_userId);
         SetConnections(_otherUserId, "item-theirs");
 
         await Assert.ThrowsAsync<OpenFinanceConnectionNotFoundException>(
