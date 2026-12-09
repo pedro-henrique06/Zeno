@@ -10,9 +10,11 @@ public interface IOpenFinanceProvider
 {
     string Name { get; }
 
-    Task<ConnectSession> CreateConnectSessionAsync(Guid userId, CancellationToken ct = default);
+    /// <summary>Cria a sessão de conexão. O redirect_uri vem da configuração do provedor.</summary>
+    Task<ConnectSession> CreateConnectSessionAsync(Guid userId, string? bankId = null, CancellationToken ct = default);
 
-    Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(Guid userId, CancellationToken ct = default);
+    /// <summary>Todas as conexões do workspace. Quem chama filtra pelo UserId.</summary>
+    Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(CancellationToken ct = default);
 
     Task DisconnectAsync(string connectionId, CancellationToken ct = default);
 
@@ -20,8 +22,6 @@ public interface IOpenFinanceProvider
 
     Task<IReadOnlyList<BankTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken ct = default);
 
-    /// <summary>
-    /// Valida e interpreta um webhook. Retorna o id da conexão com novidades, ou null se for inválido ou irrelevante.
-    /// </summary>
-    string? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody);
+    /// <summary>Valida a assinatura e traduz o webhook. Retorna null se a assinatura for inválida.</summary>
+    OpenFinanceEvent? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody);
 }

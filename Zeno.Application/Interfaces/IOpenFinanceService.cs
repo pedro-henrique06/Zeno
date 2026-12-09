@@ -5,8 +5,9 @@ namespace Zeno.Application.Interfaces;
 public interface IOpenFinanceService
 {
     /// <exception cref="OpenFinanceNotEntitledException">Usuário sem plano pago.</exception>
-    Task<ConnectSession> CreateConnectSessionAsync(Guid userId, CancellationToken ct = default);
+    Task<ConnectSession> CreateConnectSessionAsync(Guid userId, string? bankId = null, CancellationToken ct = default);
 
+    /// <summary>Somente as conexões do usuário.</summary>
     Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(Guid userId, CancellationToken ct = default);
 
     /// <exception cref="OpenFinanceConnectionNotFoundException">A conexão não é do usuário.</exception>

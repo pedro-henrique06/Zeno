@@ -31,13 +31,16 @@ public enum BankTransactionKind
     Other,
 }
 
-/// <summary>URL que o app abre para o usuário autorizar um banco.</summary>
-public sealed record ConnectSession(string Url, DateTime? ExpiresAt);
+/// <summary>Sessão de conexão. Url é o connect_url que o app abre para o usuário autorizar o banco.</summary>
+public sealed record ConnectSession(string Id, string Url, DateTime? ExpiresAt);
 
-/// <summary>Id é o id da conexão no provedor (ex.: item_id).</summary>
+/// <summary>
+/// Id é o id da conexão no provedor (item). UserId vem do custom_label, que guarda o client_ref
+/// enviado na connect session. É ele que define a posse da conexão. Null = conexão sem dono conhecido.
+/// </summary>
 public sealed record BankConnection(
     string Id,
-    Guid UserId,
+    Guid? UserId,
     string InstitutionName,
     BankConnectionStatus Status,
     DateTime? LastSyncAt);

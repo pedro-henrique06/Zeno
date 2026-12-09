@@ -127,6 +127,13 @@ builder.Services.AddSingleton<IOpenFinanceProvider>(sp =>
         case "banco-mcp":
             if (string.IsNullOrWhiteSpace(options.BancoMcp.ApiKey))
                 throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:ApiKey é obrigatório quando OpenFinance:Provider = banco-mcp.");
+            if (string.IsNullOrWhiteSpace(options.BancoMcp.InstallId))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:InstallId (mi_...) é obrigatório.");
+            if (string.IsNullOrWhiteSpace(options.BancoMcp.WebhookSecret))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:BancoMcp:WebhookSecret é obrigatório: sem ele todo webhook é rejeitado.");
+            if (!Uri.TryCreate(options.RedirectUri, UriKind.Absolute, out var redirect) ||
+                (redirect.Scheme != Uri.UriSchemeHttps && !redirect.IsLoopback))
+                throw new InvalidOperationException("[CONFIG ERROR] OpenFinance:RedirectUri deve ser uma URL https (http só em localhost).");
 
             var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
             return new BancoMcpProvider(

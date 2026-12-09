@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using Zeno.Application.Interfaces;
 using Zeno.Application.OpenFinance;
 
 namespace Zeno.Services.OpenFinance;
 
 /// <summary>
-/// Provedor falso para desenvolver e testar o fluxo inteiro sem custo.
+/// Provedor falso para desenvolver e testar o fluxo inteiro sem custo. Não há sandbox no Banco MCP.
 /// Só é aceito em Development (ver Program.cs): nunca mostrar dados falsos a um usuário real.
 /// </summary>
 public sealed class MockOpenFinanceProvider : IOpenFinanceProvider
@@ -15,16 +14,16 @@ public sealed class MockOpenFinanceProvider : IOpenFinanceProvider
 
     public string Name => "mock";
 
-    public Task<ConnectSession> CreateConnectSessionAsync(Guid userId, CancellationToken ct = default)
+    public Task<ConnectSession> CreateConnectSessionAsync(Guid userId, string? bankId = null, CancellationToken ct = default)
     {
         var id = $"mock-item-{userId}";
         _connections[id] = new BankConnection(id, userId, "Banco Teste", BankConnectionStatus.Connected, DateTime.UtcNow);
-        return Task.FromResult(new ConnectSession($"zeno://openfinance/callback?item={id}", null));
+        return Task.FromResult(new ConnectSession($"cs_mock_{userId}", $"zeno://openfinance/callback?status=connected&item={id}", null));
     }
 
-    public Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(Guid userId, CancellationToken ct = default)
+    public Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<BankConnection> list = _connections.Values.Where(c => c.UserId == userId).ToList();
+        IReadOnlyList<BankConnection> list = _connections.Values.ToList();
         return Task.FromResult(list);
     }
 
@@ -54,22 +53,6 @@ public sealed class MockOpenFinanceProvider : IOpenFinanceProvider
         return Task.FromResult(list);
     }
 
-    public string? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(rawBody);
-            var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("connectionId", out var value) &&
-                value.ValueKind == JsonValueKind.String)
-                return value.GetString();
-
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    /// <summary>O mock não envia webhooks: qualquer chamada é rejeitada.</summary>
+    public OpenFinanceEvent? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody) => null;
 }

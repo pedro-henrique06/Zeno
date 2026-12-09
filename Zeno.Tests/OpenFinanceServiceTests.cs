@@ -14,15 +14,15 @@ public class OpenFinanceServiceTests
 
     private OpenFinanceService CreateService() => new(_provider.Object, _entitlement.Object);
 
-    private void SetConnections(Guid userId, params string[] connectionIds)
+    /// <summary>Lista do workspace inteiro, como o provedor devolve. A posse vem do UserId de cada conexão.</summary>
+    private void SetWorkspaceConnections(params BankConnection[] connections)
     {
-        var connections = connectionIds
-            .Select(id => new BankConnection(id, userId, "Banco Teste", BankConnectionStatus.Connected, null))
-            .ToList();
-
-        _provider.Setup(p => p.ListConnectionsAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(connections);
+        IReadOnlyList<BankConnection> list = connections;
+        _provider.Setup(p => p.ListConnectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(list);
     }
+
+    private static BankConnection Connection(string id, Guid? owner) =>
+        new(id, owner, "Banco Teste", BankConnectionStatus.Connected, null);
 
     [Fact]
     public async Task CreateConnectSession_WithoutEntitlement_ThrowsAndDoesNotCallProvider()
@@ -33,7 +33,7 @@ public class OpenFinanceServiceTests
             () => CreateService().CreateConnectSessionAsync(_userId));
 
         _provider.Verify(
-            p => p.CreateConnectSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            p => p.CreateConnectSessionAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -41,21 +41,36 @@ public class OpenFinanceServiceTests
     public async Task CreateConnectSession_WithEntitlement_ReturnsProviderSession()
     {
         _entitlement.Setup(e => e.HasAccessAsync(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _provider.Setup(p => p.CreateConnectSessionAsync(_userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ConnectSession("https://example.test/connect", null));
+        _provider.Setup(p => p.CreateConnectSessionAsync(_userId, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectSession("cs_1", "https://example.test/connect", null));
 
         var session = await CreateService().CreateConnectSessionAsync(_userId);
 
+        Assert.Equal("cs_1", session.Id);
         Assert.Equal("https://example.test/connect", session.Url);
+    }
+
+    [Fact]
+    public async Task ListConnections_ReturnsOnlyTheUsersConnections()
+    {
+        SetWorkspaceConnections(
+            Connection("item-mine", _userId),
+            Connection("item-theirs", _otherUserId),
+            Connection("item-unowned", null));
+
+        var result = await CreateService().ListConnectionsAsync(_userId);
+
+        var only = Assert.Single(result);
+        Assert.Equal("item-mine", only.Id);
     }
 
     [Fact]
     public async Task Disconnect_ConnectionOfAnotherUser_ThrowsAndDoesNotDisconnect()
     {
-        SetConnections(_userId, "item-mine");
+        SetWorkspaceConnections(Connection("item-theirs", _otherUserId));
 
         await Assert.ThrowsAsync<OpenFinanceConnectionNotFoundException>(
-            () => CreateService().DisconnectAsync(_userId, "item-of-someone-else"));
+            () => CreateService().DisconnectAsync(_userId, "item-theirs"));
 
         _provider.Verify(p => p.DisconnectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -63,9 +78,7 @@ public class OpenFinanceServiceTests
     [Fact]
     public async Task Sync_ConnectionOfAnotherUser_ThrowsAndDoesNotFetchData()
     {
-        // O usuário não tem conexões; a conexão pertence a outro usuário.
-        SetConnections(_userId);
-        SetConnections(_otherUserId, "item-theirs");
+        SetWorkspaceConnections(Connection("item-theirs", _otherUserId));
 
         await Assert.ThrowsAsync<OpenFinanceConnectionNotFoundException>(
             () => CreateService().SyncAsync(_userId, "item-theirs", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 9)));
@@ -76,7 +89,7 @@ public class OpenFinanceServiceTests
     [Fact]
     public async Task Sync_OwnedConnection_FetchesTransactionsForEachAccount()
     {
-        SetConnections(_userId, "item-1");
+        SetWorkspaceConnections(Connection("item-1", _userId));
 
         IReadOnlyList<BankAccount> accounts =
         [

@@ -1,16 +1,14 @@
-using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using Zeno.Application.Interfaces;
-using Zeno.Services.OpenFinance;
+using Zeno.Application.OpenFinance;
 
 namespace Zeno.Controllers;
 
 /// <summary>
-/// Webhook do provedor (aviso de "há movimentação nova"). Não usa JWT do usuário:
-/// a proteção é o segredo no caminho da URL.
+/// Webhook do Banco MCP. Sem JWT do usuário: a autenticidade vem da assinatura HMAC (X-MCP-Signature),
+/// verificada pelo provedor sobre o corpo cru. Não há reentrega: o job de reconciliação cobre eventos perdidos.
 /// </summary>
 [ApiController]
 [Route("webhooks/openfinance")]
@@ -18,47 +16,46 @@ namespace Zeno.Controllers;
 public class OpenFinanceWebhookController : ControllerBase
 {
     private readonly IOpenFinanceProvider _provider;
-    private readonly IOptions<OpenFinanceOptions> _options;
     private readonly ILogger<OpenFinanceWebhookController> _logger;
 
-    public OpenFinanceWebhookController(
-        IOpenFinanceProvider provider,
-        IOptions<OpenFinanceOptions> options,
-        ILogger<OpenFinanceWebhookController> logger)
+    public OpenFinanceWebhookController(IOpenFinanceProvider provider, ILogger<OpenFinanceWebhookController> logger)
     {
         _provider = provider;
-        _options = options;
         _logger = logger;
     }
 
-    [HttpPost("{secret}")]
-    public async Task<IActionResult> Receive(string secret, CancellationToken ct)
+    [HttpPost]
+    public async Task<IActionResult> Receive(CancellationToken ct)
     {
-        if (!SecretMatches(secret))
-            return NotFound();
-
         using var reader = new StreamReader(Request.Body, Encoding.UTF8);
         var raw = await reader.ReadToEndAsync(ct);
-        var headers = Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString());
 
-        var connectionId = _provider.ParseWebhook(headers, raw);
-        if (connectionId is null)
-            return BadRequest();
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in Request.Headers)
+            headers[header.Key] = header.Value.ToString();
 
-        // TODO: marcar a conexão como "suja" para sincronizar depois, ou mandar um push silencioso ao app.
-        // Isso exige persistência (tabela de conexões pendentes). Por enquanto só registra o aviso.
-        _logger.LogInformation("Webhook do Open Finance recebido para a conexão {ConnectionId}.", connectionId);
+        var evt = _provider.ParseWebhook(headers, raw);
+        if (evt is null)
+            return Unauthorized();
+
+        switch (evt)
+        {
+            case ConnectionCreatedEvent created:
+                // O dono da conexão já vem no custom_label, então não há mapeamento local para gravar.
+                _logger.LogInformation("Open Finance: conexão {ConnectionId} criada.", created.ConnectionId);
+                break;
+
+            case ConnectionUpdatedEvent updated:
+                // TODO: marcar a conexão para sincronizar (ou push silencioso). Exige persistência.
+                _logger.LogInformation("Open Finance: movimentação nova na conexão {ConnectionId}.", updated.ConnectionId);
+                break;
+
+            case ConnectionErrorEvent error:
+                // TODO: avisar o usuário para reconectar. A conexão continua cobrada até ser desconectada (reconciliação).
+                _logger.LogWarning("Open Finance: erro ou consentimento vencido na conexão {ConnectionId}.", error.ConnectionId);
+                break;
+        }
+
         return Ok();
-    }
-
-    private bool SecretMatches(string secret)
-    {
-        var expected = _options.Value.WebhookPathSecret;
-        if (string.IsNullOrEmpty(expected))
-            return false;
-
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(secret),
-            Encoding.UTF8.GetBytes(expected));
     }
 }

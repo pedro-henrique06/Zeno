@@ -13,17 +13,25 @@ public sealed class OpenFinanceOptions
     /// </summary>
     public bool RequirePaidPlan { get; set; } = true;
 
-    /// <summary>Segredo que compõe a URL do webhook: POST /webhooks/openfinance/{WebhookPathSecret}.</summary>
-    public string? WebhookPathSecret { get; set; }
+    /// <summary>
+    /// Página https deste backend que repassa o retorno para o app (ex.: https://api.zeno.app/openfinance/retorno).
+    /// O provedor exige https, exceto em localhost.
+    /// </summary>
+    public string? RedirectUri { get; set; }
 
     public BancoMcpOptions BancoMcp { get; set; } = new();
 }
 
 public sealed class BancoMcpOptions
 {
-    /// <summary>Chave de API. Fica só no servidor (user-secrets / variável de ambiente), nunca no app.</summary>
+    /// <summary>Workspace API key (sk_live_...). Fica só no servidor (user-secrets / variável de ambiente).</summary>
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>TODO(confirmar): URL base da API REST. A documentação pública não informa.</summary>
-    public string BaseUrl { get; set; } = "https://api.mcp.ai/banco";
+    /// <summary>install_id (mi_...), obtido em GET https://app.mcp.ai/api/mcps.</summary>
+    public string InstallId { get; set; } = string.Empty;
+
+    /// <summary>Mesmo secret cadastrado no PUT /api/installs/{mi}/webhook. Sem ele, todo webhook é rejeitado.</summary>
+    public string? WebhookSecret { get; set; }
+
+    public string BaseUrl { get; set; } = "https://api.mcp.ai/api";
 }
