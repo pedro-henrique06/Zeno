@@ -8,6 +8,7 @@ using Zeno.Domain.Entry;
 using Zeno.Domain.Auth;
 using Zeno.Domain.Enum;
 using Zeno.Domain.Notification;
+using Zeno.Domain.OpenFinance;
 using Zeno.Infrastructure.SQL.Serialization;
 using Tag = Zeno.Domain.Tag.Tag;
 using House = Zeno.Domain.House.House;
@@ -163,6 +164,17 @@ public class ZenoMongoContext
                 cm.GetMemberMap(m => m.Email).SetSerializer(encryptedString);
             });
         }
+
+        if (!BsonClassMap.IsClassMapRegistered(typeof(OpenFinanceConnection)))
+        {
+            BsonClassMap.RegisterClassMap<OpenFinanceConnection>(cm =>
+            {
+                cm.AutoMap();
+                // Bearer tokens of the user's bank consent: never stored in clear text.
+                cm.GetMemberMap(c => c.AccessToken).SetSerializer(encryptedString);
+                cm.GetMemberMap(c => c.RefreshToken).SetSerializer(encryptedString);
+            });
+        }
     }
 
     public async Task CreateIndexesAsync()
@@ -246,6 +258,10 @@ public class ZenoMongoContext
         await NotificationPreferences.Indexes.CreateOneAsync(new CreateIndexModel<NotificationPreference>(
             Builders<NotificationPreference>.IndexKeys.Ascending(x => x.UserId),
             new CreateIndexOptions { Unique = true }));
+
+        await OpenFinanceConnections.Indexes.CreateOneAsync(new CreateIndexModel<OpenFinanceConnection>(
+            Builders<OpenFinanceConnection>.IndexKeys.Ascending(x => x.UserId),
+            new CreateIndexOptions { Unique = true }));
     }
 
     /// <summary>Acesso cru (BsonDocument) a uma coleção, usado pela migração de criptografia.</summary>
@@ -266,4 +282,5 @@ public class ZenoMongoContext
     public IMongoCollection<Goal> Goals => _database.GetCollection<Goal>("goals");
     public IMongoCollection<DeviceToken> DeviceTokens => _database.GetCollection<DeviceToken>("devicetokens");
     public IMongoCollection<NotificationPreference> NotificationPreferences => _database.GetCollection<NotificationPreference>("notificationpreferences");
+    public IMongoCollection<OpenFinanceConnection> OpenFinanceConnections => _database.GetCollection<OpenFinanceConnection>("openfinanceconnections");
 }

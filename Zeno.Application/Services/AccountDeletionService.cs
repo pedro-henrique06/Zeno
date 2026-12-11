@@ -17,6 +17,7 @@ public class AccountDeletionService : IAccountDeletionService
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly IPasswordResetCodeRepository _passwordResetCodeRepository;
     private readonly IAppleTokenService _appleTokenService;
+    private readonly IOpenFinanceAuthService _openFinanceAuthService;
 
     public AccountDeletionService(
         IUserService userService,
@@ -29,8 +30,10 @@ public class AccountDeletionService : IAccountDeletionService
         IHouseRepository houseRepository,
         IRefreshTokenRepository refreshTokenRepository,
         IPasswordResetCodeRepository passwordResetCodeRepository,
-        IAppleTokenService appleTokenService)
+        IAppleTokenService appleTokenService,
+        IOpenFinanceAuthService openFinanceAuthService)
     {
+        _openFinanceAuthService = openFinanceAuthService;
         _userService = userService;
         _userRepository = userRepository;
         _captureKeyRepository = captureKeyRepository;
@@ -69,6 +72,9 @@ public class AccountDeletionService : IAccountDeletionService
         await _houseRepository.DeleteByOwnerAsync(userId);
         await _refreshTokenRepository.DeleteByUserAsync(userId);
         await _passwordResetCodeRepository.DeleteByUserAsync(userId);
+
+        // Bank consent is revoked at the provider (best effort) and the local tokens are removed.
+        await _openFinanceAuthService.DisconnectAsync(userId);
 
         // Last, so a failure above leaves an account the user can still sign in to and retry.
         await _userRepository.DeleteAsync(userId);
