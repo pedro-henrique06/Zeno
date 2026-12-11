@@ -147,4 +147,20 @@ public class EntryRepository : IEntryRepository
 
         await _context.Entries.BulkWriteAsync(writes);
     }
+
+    public async Task<HashSet<string>> GetExistingExternalIdsAsync(Guid userId, IReadOnlyCollection<string> externalIds)
+    {
+        if (externalIds.Count == 0)
+            return new HashSet<string>();
+
+        var filter = Builders<Entry>.Filter.Eq(x => x.UserId, userId)
+                   & Builders<Entry>.Filter.In(x => x.ExternalId, externalIds);
+
+        var found = await _context.Entries
+            .Find(filter)
+            .Project(x => x.ExternalId)
+            .ToListAsync();
+
+        return found.Where(id => id is not null).Select(id => id!).ToHashSet();
+    }
 }

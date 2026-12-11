@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Zeno.Application.Exceptions;
 using Zeno.Application.Interfaces;
 using Zeno.Application.Responses.Common;
+using Zeno.Application.Services;
 using Zeno.Application.Responses.OpenFinance;
 
 namespace Zeno.Controllers;
@@ -22,10 +23,38 @@ public class OpenFinanceController : AppControllerBase
         "<body><p>Não foi possível concluir a conexão com o banco. Volte ao Zeno e tente novamente.</p></body></html>";
 
     private readonly IOpenFinanceAuthService _auth;
+    private readonly IOpenFinanceSyncService _sync;
 
-    public OpenFinanceController(IOpenFinanceAuthService auth)
+    public OpenFinanceController(IOpenFinanceAuthService auth, IOpenFinanceSyncService sync)
     {
         _auth = auth;
+        _sync = sync;
+    }
+
+    /// <summary>
+    /// Importa transacoes e faturas do banco conectado como lancamentos. Sem datas, usa os ultimos 30 dias.
+    /// Itens ja importados sao ignorados, entao pode ser chamado de novo sem duplicar.
+    /// </summary>
+    [HttpPost("sync")]
+    public async Task<IActionResult> Sync([FromBody] OpenFinanceSyncRequest? request, CancellationToken cancellationToken)
+    {
+        var to = request?.To ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var from = request?.From ?? to.AddDays(-30);
+
+        try
+        {
+            var result = await _sync.SyncAsync(GetUserId(), from, to, cancellationToken);
+            return Ok(ApiResponse<OpenFinanceSyncResponse>.Ok(result));
+        }
+        catch (OpenFinanceAuthException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (OpenFinanceException ex)
+        {
+            var status = ex.StatusCode is >= 400 and <= 599 ? ex.StatusCode : StatusCodes.Status502BadGateway;
+            return StatusCode(status, new { code = ex.Code, message = ex.Message });
+        }
     }
 
     /// <summary>Se o usuario ja conectou um banco via Banco MCP.</summary>

@@ -29,5 +29,8 @@ public class Entry
     /// <summary>Card this entry was captured from via Apple Pay, if any; lets a card's kind be reapplied.</summary>
     public Guid? CaptureCardId { get; set; }
 
+    /// <summary>Id do item na origem quando o lançamento foi importado de um banco (ex.: "tx:..." ou "bill:...").</summary>
+    public string? ExternalId { get; set; }
+
     public Entry() { }
 }

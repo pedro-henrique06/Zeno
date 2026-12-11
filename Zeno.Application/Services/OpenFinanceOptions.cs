@@ -24,4 +24,7 @@ public class OpenFinanceOptions
     public string RevocationEndpoint { get; set; } = "https://api.mcp.ai/oauth/revoke";
 
     public string Scope { get; set; } = "mcp:read mcp:execute integrations:read";
+
+    /// <summary>Intervalo minimo entre chamadas ao Banco MCP (o limite publicado e de 2 requisicoes por segundo).</summary>
+    public int MinRequestIntervalMs { get; set; } = 600;
 }

@@ -259,6 +259,15 @@ public class ZenoMongoContext
             Builders<NotificationPreference>.IndexKeys.Ascending(x => x.UserId),
             new CreateIndexOptions { Unique = true }));
 
+        // Lancamentos importados de um banco: um por item de origem e usuario. Parcial, pois a maioria nao tem ExternalId.
+        await Entries.Indexes.CreateOneAsync(new CreateIndexModel<Entry>(
+            Builders<Entry>.IndexKeys.Ascending(x => x.UserId).Ascending(x => x.ExternalId),
+            new CreateIndexOptions<Entry>
+            {
+                Unique = true,
+                PartialFilterExpression = Builders<Entry>.Filter.Type(x => x.ExternalId, BsonType.String)
+            }));
+
         await OpenFinanceConnections.Indexes.CreateOneAsync(new CreateIndexModel<OpenFinanceConnection>(
             Builders<OpenFinanceConnection>.IndexKeys.Ascending(x => x.UserId),
             new CreateIndexOptions { Unique = true }));

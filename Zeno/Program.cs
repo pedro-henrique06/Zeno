@@ -100,6 +100,7 @@ builder.Services.AddHttpClient<IAppleTokenService, AppleTokenService>();
 builder.Services.Configure<OpenFinanceOptions>(builder.Configuration.GetSection(OpenFinanceOptions.SectionName));
 builder.Services.AddHttpClient<IOpenFinanceClient, OpenFinanceClient>();
 builder.Services.AddHttpClient<IOpenFinanceAuthService, OpenFinanceAuthService>();
+builder.Services.AddScoped<IOpenFinanceSyncService, OpenFinanceSyncService>();
 builder.Services.AddScoped<IHouseService, HouseService>();
 builder.Services.AddScoped<IHouseBudgetService, HouseBudgetService>();
 builder.Services.AddScoped<IGoalService, GoalService>();
