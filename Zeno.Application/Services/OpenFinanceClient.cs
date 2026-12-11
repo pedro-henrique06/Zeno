@@ -43,7 +43,7 @@ public class OpenFinanceClient : IOpenFinanceClient
                 if (error.TryGetProperty("code", out var c)) code = c.GetString() ?? code;
                 if (error.TryGetProperty("message", out var m)) message = m.GetString() ?? message;
             }
-            throw new OpenFinanceException((int)response.StatusCode, code, message);
+            throw new OpenFinanceException((int)response.StatusCode, code, message, json);
         }
 
         if (!root.TryGetProperty("result", out var result))
@@ -55,14 +55,18 @@ public class OpenFinanceClient : IOpenFinanceClient
 
 public class OpenFinanceException : Exception
 {
-    public OpenFinanceException(int statusCode, string code, string message) : base(message)
+    public OpenFinanceException(int statusCode, string code, string message, string? rawBody = null) : base(message)
     {
         StatusCode = statusCode;
         Code = code;
+        RawBody = rawBody;
     }
 
     public int StatusCode { get; }
 
     /// <summary>Codigo do erro do provedor, ex.: not_connected, unauthorized, rate_limited.</summary>
     public string Code { get; }
+
+    /// <summary>Corpo JSON original da resposta de erro do provedor (usado pelos endpoints de teste).</summary>
+    public string? RawBody { get; }
 }

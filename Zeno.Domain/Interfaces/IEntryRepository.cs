@@ -19,4 +19,7 @@ public interface IEntryRepository
     Task<long> SetKindByCaptureCardAsync(Guid userId, Guid captureCardId, Zeno.Domain.Enum.EntryKind kind);
     Task<IEnumerable<EntryEntity>> GetRecurringByHouseAsync(Guid userId, Guid houseId);
     Task MultiplyValuesForUserAsync(Guid userId, decimal factor);
+
+    /// <summary>Quais destes ids externos (importados de um banco) ja existem para o usuario.</summary>
+    Task<HashSet<string>> GetExistingExternalIdsAsync(Guid userId, IReadOnlyCollection<string> externalIds);
 }

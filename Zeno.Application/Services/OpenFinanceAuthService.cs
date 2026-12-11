@@ -187,20 +187,50 @@ public class OpenFinanceAuthService : IOpenFinanceAuthService
         using var content = new FormUrlEncodedContent(form);
         using var response = await _httpClient.PostAsync(_options.TokenEndpoint, content, cancellationToken);
 
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
+
         if (!response.IsSuccessStatusCode)
         {
+            _logger.LogWarning("Token do Banco MCP respondeu {StatusCode}. Campos recebidos: {Fields}",
+                (int)response.StatusCode, DescribeFields(json));
             throw new OpenFinanceAuthException(
                 "Não foi possível concluir a conexão com o Banco MCP.",
                 (int)response.StatusCode);
         }
 
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        var token = JsonSerializer.Deserialize<TokenResponse>(json);
+        TokenResponse? token = null;
+        try
+        {
+            token = JsonSerializer.Deserialize<TokenResponse>(json);
+        }
+        catch (JsonException)
+        {
+            // Tratado abaixo: resposta que nao e o JSON esperado.
+        }
 
         if (token is null || string.IsNullOrWhiteSpace(token.AccessToken))
+        {
+            // So os nomes dos campos vao para o log. Os valores (tokens) nunca sao registrados.
+            _logger.LogWarning("Resposta do token do Banco MCP sem access_token. Campos recebidos: {Fields}", DescribeFields(json));
             throw new OpenFinanceAuthException("Resposta inválida do Banco MCP.", (int)response.StatusCode);
+        }
 
         return token;
+    }
+
+    private static string DescribeFields(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                ? string.Join(", ", document.RootElement.EnumerateObject().Select(p => p.Name))
+                : document.RootElement.ValueKind.ToString();
+        }
+        catch (JsonException)
+        {
+            return "corpo não é JSON";
+        }
     }
 
     private void EnsureConfigured()
