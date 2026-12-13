@@ -13,6 +13,6 @@ public interface IOpenFinanceService
     /// <exception cref="OpenFinanceConnectionNotFoundException">A conexão não é do usuário.</exception>
     Task DisconnectAsync(Guid userId, string connectionId, CancellationToken ct = default);
 
-    /// <exception cref="OpenFinanceConnectionNotFoundException">A conexão não é do usuário.</exception>
-    Task<OpenFinanceSyncResult> SyncAsync(Guid userId, string connectionId, DateOnly from, DateOnly to, CancellationToken ct = default);
+    /// <summary>Desconecta todos os bancos do usuário. Usado na exclusão de conta: uma falha interrompe a exclusão.</summary>
+    Task DisconnectAllAsync(Guid userId, CancellationToken ct = default);
 }

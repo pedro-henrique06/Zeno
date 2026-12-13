@@ -76,52 +76,17 @@ public class OpenFinanceServiceTests
     }
 
     [Fact]
-    public async Task Sync_ConnectionOfAnotherUser_ThrowsAndDoesNotFetchData()
+    public async Task DisconnectAll_DisconnectsOnlyTheUsersConnections()
     {
-        SetWorkspaceConnections(Connection("item-theirs", _otherUserId));
+        SetWorkspaceConnections(
+            Connection("item-mine-1", _userId),
+            Connection("item-mine-2", _userId),
+            Connection("item-theirs", _otherUserId));
 
-        await Assert.ThrowsAsync<OpenFinanceConnectionNotFoundException>(
-            () => CreateService().SyncAsync(_userId, "item-theirs", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 9)));
+        await CreateService().DisconnectAllAsync(_userId);
 
-        _provider.Verify(p => p.ListAccountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Sync_OwnedConnection_FetchesTransactionsForEachAccount()
-    {
-        SetWorkspaceConnections(Connection("item-1", _userId));
-
-        IReadOnlyList<BankAccount> accounts =
-        [
-            new BankAccount("acc-a", "item-1", "Corrente", BankAccountType.Checking, 100m, "BRL"),
-            new BankAccount("acc-b", "item-1", "Cartão", BankAccountType.CreditCard, -50m, "BRL"),
-        ];
-        _provider.Setup(p => p.ListAccountsAsync("item-1", It.IsAny<CancellationToken>())).ReturnsAsync(accounts);
-
-        _provider.Setup(p => p.ListTransactionsAsync(
-                It.Is<TransactionQuery>(q => q.AccountId == "acc-a"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BankTransaction>
-            {
-                new("tx-1", "acc-a", new DateOnly(2026, 12, 8), "PIX Mercado", -142.30m, "Mercado", BankTransactionKind.Pix),
-            });
-
-        _provider.Setup(p => p.ListTransactionsAsync(
-                It.Is<TransactionQuery>(q => q.AccountId == "acc-b"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<BankTransaction>
-            {
-                new("tx-2", "acc-b", new DateOnly(2026, 12, 9), "Fatura", -812.90m, null, BankTransactionKind.Credit),
-            });
-
-        var from = new DateOnly(2026, 12, 1);
-        var to = new DateOnly(2026, 12, 9);
-        var result = await CreateService().SyncAsync(_userId, "item-1", from, to);
-
-        Assert.Equal(2, result.Accounts.Count);
-        Assert.Equal(2, result.Transactions.Count);
-        Assert.Contains(result.Transactions, t => t.ExternalId == "tx-1");
-        Assert.Contains(result.Transactions, t => t.ExternalId == "tx-2");
-        _provider.Verify(p => p.ListTransactionsAsync(
-                It.Is<TransactionQuery>(q => q.From == from && q.To == to), It.IsAny<CancellationToken>()),
-            Times.Exactly(2));
+        _provider.Verify(p => p.DisconnectAsync("item-mine-1", It.IsAny<CancellationToken>()), Times.Once);
+        _provider.Verify(p => p.DisconnectAsync("item-mine-2", It.IsAny<CancellationToken>()), Times.Once);
+        _provider.Verify(p => p.DisconnectAsync("item-theirs", It.IsAny<CancellationToken>()), Times.Never);
     }
 }

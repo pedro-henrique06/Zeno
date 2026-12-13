@@ -31,7 +31,7 @@ App (Expo)  --JWT do usuário-->  API (ASP.NET)  --sk_live-->  Banco MCP --> Plu
 | POST | `/api/openfinance/connect` | Cria a connect session. 402 sem plano pago. |
 | GET | `/api/openfinance/connections` | Conexões do usuário. |
 | DELETE | `/api/openfinance/connections/{id}` | Desconecta. 404 se não for do usuário. |
-| GET | `/api/openfinance/connections/{id}/sync?from=` | Contas e transações. Sem `from`, 90 dias. |
+| POST | `/api/openfinance/sync` | Importa para os lançamentos (`Entry`) as transações efetivadas e as faturas das conexões do usuário. Corpo opcional `{ from, to }`; sem datas, 90 dias. |
 | POST | `/webhooks/openfinance` | Webhook assinado (`X-MCP-Signature`). 401 se a assinatura for inválida. |
 | GET | `/openfinance/retorno` | Repassa o retorno da connect session para o app. |
 

@@ -1,8 +1,8 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Zeno.Application.Interfaces;
 using Zeno.Application.OpenFinance;
 using Zeno.Application.Responses.Common;
+using Zeno.Application.Responses.OpenFinance;
 
 namespace Zeno.Controllers;
 
@@ -13,10 +13,12 @@ public sealed record ConnectRequest(string? BankId);
 public class OpenFinanceController : AppControllerBase
 {
     private readonly IOpenFinanceService _service;
+    private readonly IOpenFinanceSyncService _sync;
 
-    public OpenFinanceController(IOpenFinanceService service)
+    public OpenFinanceController(IOpenFinanceService service, IOpenFinanceSyncService sync)
     {
         _service = service;
+        _sync = sync;
     }
 
     /// <summary>Cria a connect session. O app abre connect_url no navegador. 402 sem plano pago.</summary>
@@ -73,28 +75,21 @@ public class OpenFinanceController : AppControllerBase
         }
     }
 
-    /// <summary>Contas e transações desde <paramref name="from"/> (yyyy-MM-dd). Sem "from", usa os últimos 90 dias.</summary>
-    [HttpGet("connections/{id}/sync")]
-    public async Task<IActionResult> Sync(string id, [FromQuery] string? from, CancellationToken ct)
+    /// <summary>
+    /// Importa para os lançamentos do usuário as transações e faturas das conexões dele no período.
+    /// Sem datas, usa os últimos 90 dias. Itens já importados são ignorados.
+    /// </summary>
+    [HttpPost("sync")]
+    public async Task<IActionResult> Sync([FromBody] OpenFinanceSyncRequest? request, CancellationToken ct)
     {
         var userId = GetUserId();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var fromDate = today.AddDays(-90);
-
-        if (!string.IsNullOrWhiteSpace(from) &&
-            !DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out fromDate))
-        {
-            return BadRequest(ApiResponse<bool>.Fail("O parâmetro 'from' deve estar no formato yyyy-MM-dd."));
-        }
+        var to = request?.To ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var from = request?.From ?? to.AddDays(-90);
 
         try
         {
-            var result = await _service.SyncAsync(userId, id, fromDate, today, ct);
-            return Ok(ApiResponse<OpenFinanceSyncResult>.Ok(result));
-        }
-        catch (OpenFinanceConnectionNotFoundException ex)
-        {
-            return NotFound(ApiResponse<bool>.Fail(ex.Message));
+            var result = await _sync.SyncAsync(userId, from, to, ct);
+            return Ok(ApiResponse<OpenFinanceSyncResponse>.Ok(result));
         }
         catch (ProviderException)
         {

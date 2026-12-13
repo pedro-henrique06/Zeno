@@ -37,6 +37,10 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
     private readonly BancoMcpOptions _options;
     private readonly ILogger<BancoMcpProvider> _logger;
 
+    // Espaçamento entre requisições. O provedor é singleton: o semáforo serializa só a marcação do horário.
+    private readonly SemaphoreSlim _paceGate = new(1, 1);
+    private DateTime _lastRequestUtc = DateTime.MinValue;
+
     public BancoMcpProvider(HttpClient http, IOptions<OpenFinanceOptions> options, ILogger<BancoMcpProvider> logger)
     {
         _http = http;
@@ -125,6 +129,26 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
         return accounts;
     }
 
+    public async Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default)
+    {
+        // As compras do cartão entram pela fatura, não pelas transações do cartão: assim não há contagem dupla.
+        using var doc = await CallAsync("credit-card-bills/list", new { account_id = accountId }, ct);
+        var bills = new List<CardBill>();
+
+        foreach (var b in ItemsOf(ResultOf(doc), "bills"))
+        {
+            var id = ReadString(b, "id") ?? ReadString(b, "bill_id");
+            var due = ReadDateOnly(b, "dueDate") ?? ReadDateOnly(b, "due_date");
+            var amount = ReadDecimal(b, "totalAmount") ?? ReadDecimal(b, "total_amount");
+            if (string.IsNullOrEmpty(id) || due is null || amount is null)
+                continue;
+
+            bills.Add(new CardBill(id, accountId, due.Value, amount.Value));
+        }
+
+        return bills;
+    }
+
     public async Task<IReadOnlyList<BankTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken ct = default)
     {
         var from = query.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -145,6 +169,11 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
 
             foreach (var t in ItemsOf(result, "transactions"))
             {
+                // Só lançamentos efetivados: pendentes mudam e gerariam duplicatas. Sem status, mantém.
+                var status = ReadString(t, "status");
+                if (status is not null && !status.Equals("POSTED", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 var externalId = ReadString(t, "id") ?? ReadString(t, "transaction_id");
                 var date = ReadDateOnly(t, "date");
                 if (string.IsNullOrEmpty(externalId) || date is null)
@@ -232,6 +261,28 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
     /// POST com JSON. Em 429 (limite de 2 req/s com burst 10 por workspace, ou limite compartilhado)
     /// espera o tempo indicado por retry_after_ms ou Retry-After e tenta de novo.
     /// </summary>
+    /// <summary>Espera o necessário para respeitar MinRequestIntervalMs entre duas requisições.</summary>
+    private async Task PaceAsync(CancellationToken ct)
+    {
+        var interval = _options.MinRequestIntervalMs;
+        if (interval <= 0)
+            return;
+
+        await _paceGate.WaitAsync(ct);
+        try
+        {
+            var wait = _lastRequestUtc.AddMilliseconds(interval) - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero)
+                await Task.Delay(wait, ct);
+
+            _lastRequestUtc = DateTime.UtcNow;
+        }
+        finally
+        {
+            _paceGate.Release();
+        }
+    }
+
     private async Task<JsonDocument> SendWithRetryAsync(string url, object body, CancellationToken ct)
     {
         var json = JsonSerializer.Serialize(body, BodyOptions);
@@ -244,6 +295,7 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
 
+            await PaceAsync(ct);
             using var response = await _http.SendAsync(request, ct);
             var text = await response.Content.ReadAsStringAsync(ct);
 

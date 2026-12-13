@@ -20,7 +20,7 @@ public class AccountDeletionServiceTests
     private readonly Mock<IRefreshTokenRepository> _refreshRepo = new();
     private readonly Mock<IPasswordResetCodeRepository> _resetRepo = new();
     private readonly Mock<IAppleTokenService> _appleTokens = new();
-    private readonly Mock<IOpenFinanceAuthService> _openFinance = new();
+    private readonly Mock<IOpenFinanceService> _openFinance = new();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly List<string> _calls = new();
 
@@ -37,7 +37,7 @@ public class AccountDeletionServiceTests
         _refreshRepo.Setup(r => r.DeleteByUserAsync(_userId)).Callback(() => _calls.Add("sessions")).Returns(Task.CompletedTask);
         _resetRepo.Setup(r => r.DeleteByUserAsync(_userId)).Callback(() => _calls.Add("resetCodes")).Returns(Task.CompletedTask);
         _userRepo.Setup(r => r.DeleteAsync(_userId)).Callback(() => _calls.Add("user")).Returns(Task.CompletedTask);
-        _openFinance.Setup(o => o.DisconnectAsync(_userId, It.IsAny<CancellationToken>()))
+        _openFinance.Setup(o => o.DisconnectAllAsync(_userId, It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("openFinance")).Returns(Task.CompletedTask);
     }
 
@@ -66,7 +66,7 @@ public class AccountDeletionServiceTests
         await CreateService().DeleteAccountAsync(_userId);
 
         Assert.True(_calls.IndexOf("openFinance") < _calls.IndexOf("user"));
-        _openFinance.Verify(o => o.DisconnectAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
+        _openFinance.Verify(o => o.DisconnectAllAsync(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -65,7 +65,5 @@ public sealed record BankTransaction(
 
 public sealed record TransactionQuery(string AccountId, DateOnly From, DateOnly To);
 
-public sealed record OpenFinanceSyncResult(
-    IReadOnlyList<BankAccount> Accounts,
-    IReadOnlyList<BankTransaction> Transactions,
-    DateTime SyncedAt);
+/// <summary>Fatura de cartão. ExternalId é estável no provedor (evita duplicar a fatura no sync).</summary>
+public sealed record CardBill(string ExternalId, string AccountId, DateOnly DueDate, decimal Amount);

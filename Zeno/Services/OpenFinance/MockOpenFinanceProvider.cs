@@ -53,6 +53,15 @@ public sealed class MockOpenFinanceProvider : IOpenFinanceProvider
         return Task.FromResult(list);
     }
 
+    public Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default)
+    {
+        IReadOnlyList<CardBill> list =
+        [
+            new CardBill($"{accountId}-bill-1", accountId, new DateOnly(2026, 12, 15), 812.90m),
+        ];
+        return Task.FromResult(list);
+    }
+
     /// <summary>O mock não envia webhooks: qualquer chamada é rejeitada.</summary>
     public OpenFinanceEvent? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody) => null;
 }

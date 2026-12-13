@@ -34,26 +34,11 @@ public sealed class OpenFinanceService : IOpenFinanceService
         await _provider.DisconnectAsync(connectionId, ct);
     }
 
-    public async Task<OpenFinanceSyncResult> SyncAsync(
-        Guid userId,
-        string connectionId,
-        DateOnly from,
-        DateOnly to,
-        CancellationToken ct = default)
+    public async Task DisconnectAllAsync(Guid userId, CancellationToken ct = default)
     {
-        await EnsureOwnsAsync(userId, connectionId, ct);
-
-        var accounts = await _provider.ListAccountsAsync(connectionId, ct);
-        var transactions = new List<BankTransaction>();
-
-        // Sequencial de propósito: o limite é de 2 req/s por workspace.
-        foreach (var account in accounts)
-        {
-            var batch = await _provider.ListTransactionsAsync(new TransactionQuery(account.Id, from, to), ct);
-            transactions.AddRange(batch);
-        }
-
-        return new OpenFinanceSyncResult(accounts, transactions, DateTime.UtcNow);
+        var owned = await ListConnectionsAsync(userId, ct);
+        foreach (var connection in owned)
+            await _provider.DisconnectAsync(connection.Id, ct);
     }
 
     private async Task EnsureOwnsAsync(Guid userId, string connectionId, CancellationToken ct)

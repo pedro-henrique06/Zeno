@@ -42,7 +42,7 @@ flowchart LR
   subgraph Dados["MongoDB"]
     C1[(openfinanceconnections)]
     C2[(openfinancesessions)]
-    C3[(transactions)]
+    C3[(entries)]
     C4[(subscriptions)]
     C5[(webhook_events)]
   end
@@ -122,17 +122,14 @@ Uma linha por connect session emitida. Serve para validar que um `connection.cre
 
 Índices: `userId` + `consumedAt`. Sessões expiradas são removidas por TTL.
 
-### 3.3 `transactions` (alterações)
+### 3.3 `entries` (lançamentos importados)
 
-Acrescentar:
+Decisão: os lançamentos importados são `Entry`, a mesma coleção dos lançamentos manuais. Assim o app não precisa mesclar duas fontes, e o código de sync e de faturas do cartão do `master` é reaproveitado.
 
-- `source`: `manual` ou `openfinance`.
-- `bankConnectionId`: preenchido só para `openfinance`.
-- `externalId`: id do lançamento no Banco MCP.
-
-Índice único parcial em (`userId`, `externalId`) onde `externalId` existe. É isso que garante que o sync não duplica lançamentos.
-
-Regra de merge: lançamentos `manual` nunca são sobrescritos. Se um lançamento importado parecer igual a um manual, ele entra como novo e o usuário decide pela tela. A deduplicação automática por valor e data fica de fora desta fase.
+- `externalId` (campo que já existe em `Entry`): `tx:<id>` para transações e `bill:<id>` para faturas. Índice único parcial em (`userId`, `externalId`) onde `externalId` existe. É isso que impede duplicatas.
+- Transações entram só quando efetivadas (POSTED). Pagamentos de fatura (`PAGAMENTO DE FATURA`) são ignorados, porque as compras já entram pela fatura do cartão.
+- Lançamentos manuais nunca são alterados pelo sync.
+- A deduplicação automática por valor e data, entre lançamentos manuais e importados, fica fora desta fase.
 
 ### 3.4 `webhook_events`
 

@@ -20,7 +20,11 @@ public interface IOpenFinanceProvider
 
     Task<IReadOnlyList<BankAccount>> ListAccountsAsync(string connectionId, CancellationToken ct = default);
 
+    /// <summary>Somente transações já efetivadas (POSTED). Pendentes mudam e geram duplicatas.</summary>
     Task<IReadOnlyList<BankTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken ct = default);
+
+    /// <summary>Faturas de uma conta de cartão.</summary>
+    Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default);
 
     /// <summary>Valida a assinatura e traduz o webhook. Retorna null se a assinatura for inválida.</summary>
     OpenFinanceEvent? ParseWebhook(IReadOnlyDictionary<string, string> headers, string rawBody);

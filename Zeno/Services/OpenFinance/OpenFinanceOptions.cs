@@ -34,4 +34,7 @@ public sealed class BancoMcpOptions
     public string? WebhookSecret { get; set; }
 
     public string BaseUrl { get; set; } = "https://api.mcp.ai/api";
+
+    /// <summary>Intervalo mínimo entre requisições ao Banco MCP. O limite publicado é de 2 req/s por workspace.</summary>
+    public int MinRequestIntervalMs { get; set; } = 600;
 }
