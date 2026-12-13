@@ -23,6 +23,9 @@ public interface IOpenFinanceProvider
     /// <summary>Somente transações já efetivadas (POSTED). Pendentes mudam e geram duplicatas.</summary>
     Task<IReadOnlyList<BankTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken ct = default);
 
+    /// <summary>Busca bancos disponíveis por nome (ex.: "nubank").</summary>
+    Task<IReadOnlyList<BankConnector>> SearchConnectorsAsync(string keyword, CancellationToken ct = default);
+
     /// <summary>Faturas de uma conta de cartão.</summary>
     Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default);
 

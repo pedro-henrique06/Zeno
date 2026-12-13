@@ -129,6 +129,24 @@ public sealed class BancoMcpProvider : IOpenFinanceProvider
         return accounts;
     }
 
+    public async Task<IReadOnlyList<BankConnector>> SearchConnectorsAsync(string keyword, CancellationToken ct = default)
+    {
+        using var doc = await CallAsync("connectors/search", new { keywords = new[] { keyword } }, ct);
+        var banks = new List<BankConnector>();
+
+        foreach (var b in ItemsOf(ResultOf(doc), "banks"))
+        {
+            var id = ReadString(b, "id");
+            var name = ReadString(b, "name");
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name))
+                continue;
+
+            banks.Add(new BankConnector(id, name, ReadString(b, "access") ?? string.Empty, ReadString(b, "type") ?? string.Empty));
+        }
+
+        return banks;
+    }
+
     public async Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default)
     {
         // As compras do cartão entram pela fatura, não pelas transações do cartão: assim não há contagem dupla.

@@ -41,6 +41,24 @@ public class OpenFinanceController : AppControllerBase
         }
     }
 
+    /// <summary>Busca bancos pelo nome, para o usuário escolher no app antes de conectar.</summary>
+    [HttpGet("banks")]
+    public async Task<IActionResult> SearchBanks([FromQuery] string? q, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2)
+            return BadRequest(ApiResponse<bool>.Fail("Digite pelo menos 2 letras para buscar o banco."));
+
+        try
+        {
+            var banks = await _service.SearchBanksAsync(q, ct);
+            return Ok(ApiResponse<IReadOnlyList<BankConnector>>.Ok(banks));
+        }
+        catch (ProviderException)
+        {
+            return ProviderUnavailable();
+        }
+    }
+
     [HttpGet("connections")]
     public async Task<IActionResult> ListConnections(CancellationToken ct)
     {

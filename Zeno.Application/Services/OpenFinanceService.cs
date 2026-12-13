@@ -22,6 +22,9 @@ public sealed class OpenFinanceService : IOpenFinanceService
         return await _provider.CreateConnectSessionAsync(userId, bankId, ct);
     }
 
+    public Task<IReadOnlyList<BankConnector>> SearchBanksAsync(string query, CancellationToken ct = default) =>
+        _provider.SearchConnectorsAsync(query.Trim(), ct);
+
     public async Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(Guid userId, CancellationToken ct = default)
     {
         var all = await _provider.ListConnectionsAsync(ct);

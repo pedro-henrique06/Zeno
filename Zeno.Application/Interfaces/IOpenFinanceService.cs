@@ -7,6 +7,9 @@ public interface IOpenFinanceService
     /// <exception cref="OpenFinanceNotEntitledException">Usuário sem plano pago.</exception>
     Task<ConnectSession> CreateConnectSessionAsync(Guid userId, string? bankId = null, CancellationToken ct = default);
 
+    /// <summary>Bancos disponíveis para conexão, pelo nome. Não exige plano pago.</summary>
+    Task<IReadOnlyList<BankConnector>> SearchBanksAsync(string query, CancellationToken ct = default);
+
     /// <summary>Somente as conexões do usuário.</summary>
     Task<IReadOnlyList<BankConnection>> ListConnectionsAsync(Guid userId, CancellationToken ct = default);
 

@@ -51,6 +51,18 @@ public class OpenFinanceServiceTests
     }
 
     [Fact]
+    public async Task SearchBanks_TrimsTheQuery_AndReturnsProviderBanks()
+    {
+        IReadOnlyList<BankConnector> banks = [new BankConnector("612", "Nubank", "open_finance", "PERSONAL_BANK")];
+        _provider.Setup(p => p.SearchConnectorsAsync("nubank", It.IsAny<CancellationToken>())).ReturnsAsync(banks);
+
+        var result = await CreateService().SearchBanksAsync("  nubank ");
+
+        Assert.Equal("612", Assert.Single(result).Id);
+        _entitlement.Verify(e => e.HasAccessAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ListConnections_ReturnsOnlyTheUsersConnections()
     {
         SetWorkspaceConnections(

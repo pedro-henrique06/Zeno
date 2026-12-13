@@ -65,5 +65,8 @@ public sealed record BankTransaction(
 
 public sealed record TransactionQuery(string AccountId, DateOnly From, DateOnly To);
 
+/// <summary>Banco disponível para conexão. Id é o connector_id usado como bank_id na connect session.</summary>
+public sealed record BankConnector(string Id, string Name, string Access, string Type);
+
 /// <summary>Fatura de cartão. ExternalId é estável no provedor (evita duplicar a fatura no sync).</summary>
 public sealed record CardBill(string ExternalId, string AccountId, DateOnly DueDate, decimal Amount);

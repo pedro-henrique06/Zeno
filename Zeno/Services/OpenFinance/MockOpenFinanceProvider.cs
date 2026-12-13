@@ -53,6 +53,17 @@ public sealed class MockOpenFinanceProvider : IOpenFinanceProvider
         return Task.FromResult(list);
     }
 
+    public Task<IReadOnlyList<BankConnector>> SearchConnectorsAsync(string keyword, CancellationToken ct = default)
+    {
+        IReadOnlyList<BankConnector> list =
+        [
+            new BankConnector("612", "Nubank", "open_finance", "PERSONAL_BANK"),
+            new BankConnector("999", "Banco Teste", "open_finance", "PERSONAL_BANK"),
+        ];
+        var matches = list.Where(b => b.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToList();
+        return Task.FromResult<IReadOnlyList<BankConnector>>(matches);
+    }
+
     public Task<IReadOnlyList<CardBill>> ListCardBillsAsync(string accountId, CancellationToken ct = default)
     {
         IReadOnlyList<CardBill> list =
