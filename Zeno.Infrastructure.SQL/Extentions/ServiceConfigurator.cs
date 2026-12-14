@@ -30,7 +30,6 @@ public static class ServiceConfigurator
         services.AddScoped<ICaptureCardRepository, CaptureCardRepository>();
         services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
         services.AddScoped<INotificationPreferenceRepository, NotificationPreferenceRepository>();
-        services.AddScoped<IOpenFinanceConnectionRepository, OpenFinanceConnectionRepository>();
 
         return services;
     }

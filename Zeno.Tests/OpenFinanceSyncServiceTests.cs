@@ -1,144 +1,206 @@
-using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
+using Microsoft.Extensions.Logging.Abstractions;
 using Zeno.Application.Exceptions;
 using Zeno.Application.Interfaces;
+using Zeno.Application.OpenFinance;
 using Zeno.Application.Services;
-using Zeno.Domain.Entry;
 using Zeno.Domain.Enum;
 using Zeno.Domain.Interfaces;
+using EntryEntity = Zeno.Domain.Entry.Entry;
 
 namespace Zeno.Tests;
 
 public class OpenFinanceSyncServiceTests
 {
-    private static readonly Guid UserId = Guid.NewGuid();
     private static readonly DateOnly From = new(2026, 12, 1);
     private static readonly DateOnly To = new(2026, 12, 31);
 
-    private readonly Mock<IOpenFinanceClient> _client = new();
-    private readonly Mock<IOpenFinanceAuthService> _auth = new();
+    private readonly Mock<IOpenFinanceProvider> _provider = new();
     private readonly Mock<IEntryRepository> _entries = new();
-    private readonly List<Entry> _created = new();
+    private readonly Guid _userId = Guid.NewGuid();
+    private readonly Guid _otherUserId = Guid.NewGuid();
+    private readonly List<EntryEntity> _created = new();
 
     public OpenFinanceSyncServiceTests()
     {
-        _auth.Setup(a => a.GetAccessTokenAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync("token");
-
-        _entries.Setup(r => r.CreateAsync(It.IsAny<Entry>()))
-            .Callback((Entry e) => _created.Add(e))
-            .ReturnsAsync((Entry e) => e);
-
-        _entries.Setup(r => r.GetExistingExternalIdsAsync(UserId, It.IsAny<IReadOnlyCollection<string>>()))
+        _entries.Setup(e => e.GetExistingExternalIdsAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>()))
             .ReturnsAsync(new HashSet<string>());
+        _entries.Setup(e => e.CreateAsync(It.IsAny<EntryEntity>()))
+            .Callback<EntryEntity>(e => _created.Add(e))
+            .ReturnsAsync((EntryEntity e) => e);
     }
 
-    private OpenFinanceSyncService CreateService() => new(
-        _client.Object,
-        _auth.Object,
-        _entries.Object,
-        Options.Create(new OpenFinanceOptions { MinRequestIntervalMs = 0 }),
-        NullLogger<OpenFinanceSyncService>.Instance);
+    private OpenFinanceSyncService CreateService() =>
+        new(_provider.Object, _entries.Object, NullLogger<OpenFinanceSyncService>.Instance);
 
-    private void SetupProvider(string accountsJson, string transactionsJson, string billsJson)
+    private static BankConnection Connection(string id, Guid? owner, BankConnectionStatus status = BankConnectionStatus.Connected) =>
+        new(id, owner, "Banco Teste", status, null);
+
+    private void SetConnections(params BankConnection[] connections)
     {
-        _client.Setup(c => c.PostAsync("accounts/list", It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Json(accountsJson));
-        _client.Setup(c => c.PostAsync("transactions/list", It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Json(transactionsJson));
-        _client.Setup(c => c.PostAsync("credit-card-bills/list", It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Json(billsJson));
+        IReadOnlyList<BankConnection> list = connections;
+        _provider.Setup(p => p.ListConnectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(list);
     }
 
-    private const string Accounts = """
-        {"success":true,"data":{"total":2,"results":[
-          {"id":"acc-1","name":"XP","type":"BANK"},
-          {"id":"card-1","name":"Cartão XP Visa","type":"CREDIT"}
-        ]}}
-        """;
-
-    private const string Transactions = """
-        {"success":true,"data":{"total":3,"page":1,"totalPages":1,"results":[
-          {"id":"t1","status":"POSTED","amount":"-37.30","type":"DEBIT","date":"2026-12-07T13:57:13.935Z","description":"RODOSNACK","category":"Eating out"},
-          {"id":"t2","status":"POSTED","amount":"191.63","type":"CREDIT","date":"2026-12-09T01:51:00.472Z","description":"Pix recebido"},
-          {"id":"t3","status":"PENDING","amount":"-10.00","type":"DEBIT","date":"2026-12-09T01:51:00.472Z","description":"Pendente"},
-          {"id":"t4","status":"POSTED","amount":"-2113.49","type":"DEBIT","date":"2026-12-03T23:51:10.102Z","description":"PAGAMENTO DE FATURA"}
-        ]}}
-        """;
-
-    private const string Bills = """
-        {"success":true,"data":{"total":2,"results":[
-          {"id":"b1","dueDate":"2026-12-25T00:00:00.000Z","totalAmount":"3514.51"},
-          {"id":"b2","dueDate":"2027-01-25T00:00:00.000Z","totalAmount":"120.00"}
-        ]}}
-        """;
+    private void SetAccounts(string connectionId, params BankAccount[] accounts)
+    {
+        IReadOnlyList<BankAccount> list = accounts;
+        _provider.Setup(p => p.ListAccountsAsync(connectionId, It.IsAny<CancellationToken>())).ReturnsAsync(list);
+    }
 
     [Fact]
-    public async Task Sync_ImportsPostedTransactionsAndBillsInRange()
+    public async Task Sync_ImportsPostedTransactions_WithSignAndExternalId()
     {
-        SetupProvider(Accounts, Transactions, Bills);
+        SetConnections(Connection("item-1", _userId));
+        SetAccounts("item-1", new BankAccount("acc-cc", "item-1", "Corrente", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListTransactionsAsync(It.IsAny<TransactionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction>
+            {
+                new("tx-1", "acc-cc", new DateOnly(2026, 12, 8), "PIX Mercado", -142.30m, "Mercado", BankTransactionKind.Pix),
+                new("tx-2", "acc-cc", new DateOnly(2026, 12, 9), "Salário", 5200m, "Renda", BankTransactionKind.Transfer),
+            });
 
-        var result = await CreateService().SyncAsync(UserId, From, To);
+        var result = await CreateService().SyncAsync(_userId, From, To);
 
-        Assert.Equal(2, result.Accounts);
-        Assert.Equal(3, result.Imported);
+        Assert.Equal(2, result.Imported);
         Assert.Equal(0, result.Skipped);
-
-        Assert.Equal(3, _created.Count);
-
-        var expense = _created.Single(e => e.ExternalId == "tx:t1");
+        var expense = Assert.Single(_created, e => e.ExternalId == "tx:tx-1");
         Assert.Equal(EntryKind.Saida, expense.Kind);
-        Assert.Equal(37.30m, expense.Value);
-
-        var income = _created.Single(e => e.ExternalId == "tx:t2");
+        Assert.Equal(142.30m, expense.Value);
+        Assert.Equal("Mercado", expense.Description);
+        var income = Assert.Single(_created, e => e.ExternalId == "tx:tx-2");
         Assert.Equal(EntryKind.Entrada, income.Kind);
-        Assert.Equal(191.63m, income.Value);
+    }
 
-        var bill = _created.Single(e => e.ExternalId == "bill:b1");
+    [Fact]
+    public async Task Sync_SkipsCardBillPayments_AndZeroAmounts()
+    {
+        SetConnections(Connection("item-1", _userId));
+        SetAccounts("item-1", new BankAccount("acc-cc", "item-1", "Corrente", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListTransactionsAsync(It.IsAny<TransactionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction>
+            {
+                new("tx-pay", "acc-cc", From, "PAGAMENTO DE FATURA CARTAO", -812.90m, null, BankTransactionKind.Other),
+                new("tx-zero", "acc-cc", From, "Ajuste", 0m, null, BankTransactionKind.Other),
+            });
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(0, result.Imported);
+        Assert.Empty(_created);
+    }
+
+    [Fact]
+    public async Task Sync_ImportsCardBills_AsCartao_OnlyInsideThePeriod()
+    {
+        SetConnections(Connection("item-1", _userId));
+        SetAccounts("item-1", new BankAccount("acc-card", "item-1", "Nubank", BankAccountType.CreditCard, 0m, "BRL"));
+        _provider.Setup(p => p.ListCardBillsAsync("acc-card", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<CardBill>
+            {
+                new("bill-dec", "acc-card", new DateOnly(2026, 12, 15), 812.90m),
+                new("bill-jan", "acc-card", new DateOnly(2027, 1, 15), 300m),
+            });
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(1, result.Imported);
+        var bill = Assert.Single(_created);
+        Assert.Equal("bill:bill-dec", bill.ExternalId);
         Assert.Equal(EntryKind.Cartao, bill.Kind);
-        Assert.Equal(3514.51m, bill.Value);
-        Assert.Equal(new DateTime(2026, 12, 25), bill.Date.Date);
-        Assert.All(_created, e => Assert.Equal(UserId, e.UserId));
+        Assert.Equal(812.90m, bill.Value);
+        Assert.Equal("Fatura Nubank", bill.Title);
+    }
 
-        // O pagamento da fatura nao pode virar despesa: a fatura ja foi importada como "Cartao".
-        Assert.DoesNotContain(_created, e => e.ExternalId == "tx:t4");
+    [Fact]
+    public async Task Sync_IgnoresConnectionsOfOtherUsers_AndNotConnectedOnes()
+    {
+        SetConnections(
+            Connection("item-theirs", _otherUserId),
+            Connection("item-error", _userId, BankConnectionStatus.Error));
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(0, result.Accounts);
+        _provider.Verify(p => p.ListAccountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Empty(_created);
     }
 
     [Fact]
     public async Task Sync_SkipsItemsAlreadyImported()
     {
-        SetupProvider(Accounts, Transactions, Bills);
-        _entries.Setup(r => r.GetExistingExternalIdsAsync(UserId, It.IsAny<IReadOnlyCollection<string>>()))
-            .ReturnsAsync(new HashSet<string> { "tx:t1", "bill:b1" });
+        SetConnections(Connection("item-1", _userId));
+        SetAccounts("item-1", new BankAccount("acc-cc", "item-1", "Corrente", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListTransactionsAsync(It.IsAny<TransactionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction>
+            {
+                new("tx-1", "acc-cc", From, "PIX", -10m, null, BankTransactionKind.Pix),
+                new("tx-2", "acc-cc", From, "PIX", -20m, null, BankTransactionKind.Pix),
+            });
+        _entries.Setup(e => e.GetExistingExternalIdsAsync(_userId, It.IsAny<IReadOnlyCollection<string>>()))
+            .ReturnsAsync(new HashSet<string> { "tx:tx-1" });
 
-        var result = await CreateService().SyncAsync(UserId, From, To);
+        var result = await CreateService().SyncAsync(_userId, From, To);
 
         Assert.Equal(1, result.Imported);
-        Assert.Equal(2, result.Skipped);
-        Assert.Single(_created);
-        Assert.Equal("tx:t2", _created[0].ExternalId);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal("tx:tx-2", Assert.Single(_created).ExternalId);
     }
 
     [Fact]
-    public async Task Sync_ThrowsWhenNoBankIsConnected()
+    public async Task Sync_ImportsFromEveryBankOfTheUser()
     {
-        _auth.Setup(a => a.GetAccessTokenAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        SetAccounts("item-1", new BankAccount("acc-a", "item-1", "Nubank", BankAccountType.Checking, 0m, "BRL"));
+        SetAccounts("item-2", new BankAccount("acc-b", "item-2", "Itaú", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListTransactionsAsync(It.Is<TransactionQuery>(q => q.AccountId == "acc-a"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-a", "acc-a", From, "PIX A", -10m, null, BankTransactionKind.Pix) });
+        _provider.Setup(p => p.ListTransactionsAsync(It.Is<TransactionQuery>(q => q.AccountId == "acc-b"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-b", "acc-b", From, "PIX B", -20m, null, BankTransactionKind.Pix) });
 
-        await Assert.ThrowsAsync<OpenFinanceAuthException>(() => CreateService().SyncAsync(UserId, From, To));
+        var result = await CreateService().SyncAsync(_userId, From, To);
 
-        _client.Verify(c => c.PostAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Equal(2, result.Accounts);
+        Assert.Equal(2, result.Imported);
+        Assert.Equal(0, result.FailedConnections);
+        Assert.Contains(_created, e => e.ExternalId == "tx:tx-a");
+        Assert.Contains(_created, e => e.ExternalId == "tx:tx-b");
     }
 
     [Fact]
-    public async Task Sync_RejectsEndDateBeforeStartDate()
+    public async Task Sync_OneBankFails_OthersAreStillImported()
     {
-        await Assert.ThrowsAsync<AppValidationException>(() => CreateService().SyncAsync(UserId, To, From));
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        SetAccounts("item-1", new BankAccount("acc-a", "item-1", "Nubank", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListAccountsAsync("item-2", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ProviderException("Banco MCP accounts/list: 503", 503, true));
+        _provider.Setup(p => p.ListTransactionsAsync(It.IsAny<TransactionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-a", "acc-a", From, "PIX A", -10m, null, BankTransactionKind.Pix) });
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(1, result.FailedConnections);
+        Assert.Equal("tx:tx-a", Assert.Single(_created).ExternalId);
     }
 
-    private static JsonElement Json(string json)
+    [Fact]
+    public async Task Sync_EveryBankFails_Throws()
     {
-        using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.Clone();
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        _provider.Setup(p => p.ListAccountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ProviderException("Banco MCP accounts/list: 503", 503, true));
+
+        await Assert.ThrowsAsync<ProviderException>(() => CreateService().SyncAsync(_userId, From, To));
+
+        Assert.Empty(_created);
+    }
+
+    [Fact]
+    public async Task Sync_ReversedPeriod_Throws()
+    {
+        await Assert.ThrowsAsync<AppValidationException>(() => CreateService().SyncAsync(_userId, To, From));
+
+        _provider.Verify(p => p.ListConnectionsAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }
