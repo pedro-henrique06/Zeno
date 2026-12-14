@@ -14,6 +14,12 @@ public sealed class OpenFinanceOptions
     public bool RequirePaidPlan { get; set; } = true;
 
     /// <summary>
+    /// E-mails separados por vírgula que têm acesso mesmo com RequirePaidPlan = true.
+    /// Uso: testes internos antes da cobrança. Vazio = ninguém.
+    /// </summary>
+    public string AllowedEmails { get; set; } = string.Empty;
+
+    /// <summary>
     /// Página https deste backend que repassa o retorno para o app (ex.: https://api.zeno.app/openfinance/retorno).
     /// O provedor exige https, exceto em localhost.
     /// </summary>
