@@ -148,6 +148,55 @@ public class OpenFinanceSyncServiceTests
     }
 
     [Fact]
+    public async Task Sync_ImportsFromEveryBankOfTheUser()
+    {
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        SetAccounts("item-1", new BankAccount("acc-a", "item-1", "Nubank", BankAccountType.Checking, 0m, "BRL"));
+        SetAccounts("item-2", new BankAccount("acc-b", "item-2", "Itaú", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListTransactionsAsync(It.Is<TransactionQuery>(q => q.AccountId == "acc-a"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-a", "acc-a", From, "PIX A", -10m, null, BankTransactionKind.Pix) });
+        _provider.Setup(p => p.ListTransactionsAsync(It.Is<TransactionQuery>(q => q.AccountId == "acc-b"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-b", "acc-b", From, "PIX B", -20m, null, BankTransactionKind.Pix) });
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(2, result.Accounts);
+        Assert.Equal(2, result.Imported);
+        Assert.Equal(0, result.FailedConnections);
+        Assert.Contains(_created, e => e.ExternalId == "tx:tx-a");
+        Assert.Contains(_created, e => e.ExternalId == "tx:tx-b");
+    }
+
+    [Fact]
+    public async Task Sync_OneBankFails_OthersAreStillImported()
+    {
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        SetAccounts("item-1", new BankAccount("acc-a", "item-1", "Nubank", BankAccountType.Checking, 0m, "BRL"));
+        _provider.Setup(p => p.ListAccountsAsync("item-2", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ProviderException("Banco MCP accounts/list: 503", 503, true));
+        _provider.Setup(p => p.ListTransactionsAsync(It.IsAny<TransactionQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BankTransaction> { new("tx-a", "acc-a", From, "PIX A", -10m, null, BankTransactionKind.Pix) });
+
+        var result = await CreateService().SyncAsync(_userId, From, To);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(1, result.FailedConnections);
+        Assert.Equal("tx:tx-a", Assert.Single(_created).ExternalId);
+    }
+
+    [Fact]
+    public async Task Sync_EveryBankFails_Throws()
+    {
+        SetConnections(Connection("item-1", _userId), Connection("item-2", _userId));
+        _provider.Setup(p => p.ListAccountsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ProviderException("Banco MCP accounts/list: 503", 503, true));
+
+        await Assert.ThrowsAsync<ProviderException>(() => CreateService().SyncAsync(_userId, From, To));
+
+        Assert.Empty(_created);
+    }
+
+    [Fact]
     public async Task Sync_ReversedPeriod_Throws()
     {
         await Assert.ThrowsAsync<AppValidationException>(() => CreateService().SyncAsync(_userId, To, From));

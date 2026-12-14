@@ -22,7 +22,9 @@ App (Expo)  --JWT do usuário-->  API (ASP.NET)  --sk_live-->  Banco MCP --> Plu
 2. App abre `connect_url` com `expo-web-browser`.
 3. Ao terminar, o banco redireciona para `https://<api>/openfinance/retorno?status=connected|error|canceled&cs=...`. A rota repassa para `zeno://openfinance/callback`.
 4. Webhook `connection.created` confirma a conexão. App recarrega `GET /api/openfinance/connections`.
-5. App chama `GET /api/openfinance/connections/{id}/sync?from=yyyy-MM-dd` (de `lastSyncAt − 3 dias`) e mescla pelo `externalId`.
+5. App chama `POST /api/openfinance/sync` (sem bancos específicos: sincroniza todas as conexões `Connected` do usuário) e mescla pelo `externalId`. Cada banco é lido separadamente: se um falhar, os outros são importados e `failedConnections` informa quantos falharam. Só há erro 502 quando todos falham.
+
+Vários bancos por usuário: cada conexão é um item no workspace com o mesmo `custom_label` (userId). Conectar outro banco cria outra conexão, sem substituir as existentes.
 
 ## Endpoints
 
@@ -31,7 +33,7 @@ App (Expo)  --JWT do usuário-->  API (ASP.NET)  --sk_live-->  Banco MCP --> Plu
 | POST | `/api/openfinance/connect` | Cria a connect session. 402 sem plano pago. |
 | GET | `/api/openfinance/connections` | Conexões do usuário. |
 | DELETE | `/api/openfinance/connections/{id}` | Desconecta. 404 se não for do usuário. |
-| POST | `/api/openfinance/sync` | Importa para os lançamentos (`Entry`) as transações efetivadas e as faturas das conexões do usuário. Corpo opcional `{ from, to }`; sem datas, 90 dias. |
+| POST | `/api/openfinance/sync` | Importa para os lançamentos (`Entry`) as transações efetivadas e as faturas das conexões do usuário. Corpo opcional `{ from, to }`; sem datas, 90 dias. Resposta: `accounts`, `imported`, `skipped`, `failedConnections`. |
 | POST | `/webhooks/openfinance` | Webhook assinado (`X-MCP-Signature`). 401 se a assinatura for inválida. |
 | GET | `/openfinance/retorno` | Repassa o retorno da connect session para o app. |
 

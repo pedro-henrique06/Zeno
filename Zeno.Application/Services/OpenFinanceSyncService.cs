@@ -49,21 +49,41 @@ public class OpenFinanceSyncService : IOpenFinanceSyncService
 
         var candidates = new List<EntryEntity>();
         var accountCount = 0;
+        var failedConnections = 0;
+        ProviderException? lastError = null;
 
         // Sequencial de propósito: o limite é de 2 req/s por workspace.
         foreach (var connection in connections)
         {
-            var accounts = await _provider.ListAccountsAsync(connection.Id, cancellationToken);
-            accountCount += accounts.Count;
-
-            foreach (var account in accounts)
+            // Um banco com falha (indisponível, limite de requisições, consentimento) não derruba os outros.
+            try
             {
-                if (account.Type == BankAccountType.CreditCard)
-                    candidates.AddRange(await ImportCardBillsAsync(userId, account, from, to, cancellationToken));
-                else
-                    candidates.AddRange(await ImportTransactionsAsync(userId, account, from, to, cancellationToken));
+                var accounts = await _provider.ListAccountsAsync(connection.Id, cancellationToken);
+                var connectionCandidates = new List<EntryEntity>();
+
+                foreach (var account in accounts)
+                {
+                    if (account.Type == BankAccountType.CreditCard)
+                        connectionCandidates.AddRange(await ImportCardBillsAsync(userId, account, from, to, cancellationToken));
+                    else
+                        connectionCandidates.AddRange(await ImportTransactionsAsync(userId, account, from, to, cancellationToken));
+                }
+
+                // Só entra no resultado quando o banco inteiro foi lido.
+                candidates.AddRange(connectionCandidates);
+                accountCount += accounts.Count;
+            }
+            catch (ProviderException ex)
+            {
+                failedConnections++;
+                lastError = ex;
+                _logger.LogWarning(ex, "Sincronização Open Finance: falha na conexão {ConnectionId}. As demais continuam.", connection.Id);
             }
         }
+
+        // Se nenhum banco respondeu, não há resultado a devolver: é erro do provedor, não "0 novos".
+        if (connections.Count > 0 && failedConnections == connections.Count)
+            throw lastError!;
 
         // Dedupe dentro da própria execução e contra o que já foi importado antes.
         var unique = candidates
@@ -78,10 +98,10 @@ public class OpenFinanceSyncService : IOpenFinanceSyncService
             await _entries.CreateAsync(entry);
 
         _logger.LogInformation(
-            "Sincronização Open Finance: {Connections} conexões, {Accounts} contas, {Imported} novos, {Skipped} já existiam.",
-            connections.Count, accountCount, fresh.Count, unique.Count - fresh.Count);
+            "Sincronização Open Finance: {Connections} conexões ({Failed} com falha), {Accounts} contas, {Imported} novos, {Skipped} já existiam.",
+            connections.Count, failedConnections, accountCount, fresh.Count, unique.Count - fresh.Count);
 
-        return new OpenFinanceSyncResponse(accountCount, fresh.Count, unique.Count - fresh.Count);
+        return new OpenFinanceSyncResponse(accountCount, fresh.Count, unique.Count - fresh.Count, failedConnections);
     }
 
     private async Task<List<EntryEntity>> ImportTransactionsAsync(
