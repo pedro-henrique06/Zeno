@@ -1,15 +1,15 @@
 namespace Zeno.Application.OpenFinance;
 
-/// <summary>Lista de usuários liberados para Open Finance (configuração: GUIDs separados por vírgula).</summary>
+/// <summary>Lista de e-mails liberados para Open Finance (configuração: e-mails separados por vírgula).</summary>
 public static class OpenFinanceAllowlist
 {
-    public static bool Contains(string? commaSeparatedIds, Guid userId)
+    public static bool ContainsEmail(string? commaSeparatedEmails, string? email)
     {
-        if (string.IsNullOrWhiteSpace(commaSeparatedIds))
+        if (string.IsNullOrWhiteSpace(commaSeparatedEmails) || string.IsNullOrWhiteSpace(email))
             return false;
 
-        return commaSeparatedIds
+        return commaSeparatedEmails
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(id => Guid.TryParse(id, out var parsed) && parsed == userId);
+            .Any(allowed => string.Equals(allowed, email.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 }

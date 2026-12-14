@@ -4,31 +4,27 @@ namespace Zeno.Tests;
 
 public class OpenFinanceEntitlementTests
 {
-    private static readonly Guid Allowed = Guid.NewGuid();
-    private static readonly Guid Other = Guid.NewGuid();
-
     [Fact]
     public void EmptyAllowlist_ContainsNobody()
     {
-        Assert.False(OpenFinanceAllowlist.Contains(string.Empty, Other));
-        Assert.False(OpenFinanceAllowlist.Contains(null, Other));
+        Assert.False(OpenFinanceAllowlist.ContainsEmail(string.Empty, "pessoa@exemplo.com"));
+        Assert.False(OpenFinanceAllowlist.ContainsEmail(null, "pessoa@exemplo.com"));
     }
 
     [Fact]
-    public void Allowlist_ContainsOnlyListedUsers()
+    public void Allowlist_ContainsOnlyListedEmails_IgnoringCaseAndSpaces()
     {
-        var list = $" {Guid.NewGuid()} , {Allowed} ";
+        var list = " outra@exemplo.com , Pessoa@Exemplo.com ";
 
-        Assert.True(OpenFinanceAllowlist.Contains(list, Allowed));
-        Assert.False(OpenFinanceAllowlist.Contains(list, Other));
+        Assert.True(OpenFinanceAllowlist.ContainsEmail(list, "pessoa@exemplo.com"));
+        Assert.True(OpenFinanceAllowlist.ContainsEmail(list, "OUTRA@exemplo.com"));
+        Assert.False(OpenFinanceAllowlist.ContainsEmail(list, "terceiro@exemplo.com"));
     }
 
     [Fact]
-    public void InvalidIdsInAllowlist_AreIgnored()
+    public void MissingEmail_IsNotAllowed()
     {
-        var list = $"nao-e-guid,{Allowed}";
-
-        Assert.True(OpenFinanceAllowlist.Contains(list, Allowed));
-        Assert.False(OpenFinanceAllowlist.Contains(list, Other));
+        Assert.False(OpenFinanceAllowlist.ContainsEmail("pessoa@exemplo.com", null));
+        Assert.False(OpenFinanceAllowlist.ContainsEmail("pessoa@exemplo.com", "  "));
     }
 }

@@ -117,7 +117,7 @@ builder.Services.Configure<PushOptions>(builder.Configuration.GetSection(PushOpt
 // mostrar um banco falso a um usuário real.
 builder.Services.Configure<OpenFinanceOptions>(builder.Configuration.GetSection(OpenFinanceOptions.SectionName));
 builder.Services.AddScoped<IOpenFinanceService, OpenFinanceService>();
-builder.Services.AddSingleton<IOpenFinanceEntitlement, OpenFinanceEntitlement>();
+builder.Services.AddScoped<IOpenFinanceEntitlement, OpenFinanceEntitlement>();
 builder.Services.AddSingleton<IOpenFinanceProvider>(sp =>
 {
     var openFinance = sp.GetRequiredService<IOptions<OpenFinanceOptions>>();
